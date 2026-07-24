@@ -12,3 +12,4 @@ The project documentation will be built during the bootcamp sessions.
 - [Functional Requirements](../docs/functional-requirements.md) - User-facing behavior and task requirements
 - [UI Guidelines](../docs/ui-guidelines.md) - Core visual and interaction guidance for the app
 - [Testing Guidelines](../docs/testing-guidelines.md) - Testing principles and expectations for the app
+- [Coding Guidelines](../docs/coding-guidelines.md) - Coding style and quality principles for the project
