@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { app, db, resetTasks, seedTasks } = require('../src/app');
+const { app, db, resetTasks } = require('../src/app');
 
 beforeEach(() => {
   resetTasks();
@@ -7,7 +7,11 @@ beforeEach(() => {
 
 afterAll(() => {
   if (db) {
-    db.close();
+    try {
+      db.close();
+    } catch (error) {
+      // Ignore double-close in multi-suite runs.
+    }
   }
 });
 
