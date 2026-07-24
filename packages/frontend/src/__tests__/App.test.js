@@ -1,136 +1,120 @@
 import React, { act } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { rest } from 'msw';
-import { setupServer } from 'msw/node';
 import App from '../App';
 
-// Mock server to intercept API requests
-const server = setupServer(
-  // GET /api/items handler
-  rest.get('/api/items', (req, res, ctx) => {
-    return res(
-      ctx.status(200),
-      ctx.json([
-        { id: 1, name: 'Test Item 1', created_at: '2023-01-01T00:00:00.000Z' },
-        { id: 2, name: 'Test Item 2', created_at: '2023-01-02T00:00:00.000Z' },
+const jsonResponse = (body, status = 200) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+});
+
+describe('App component', () => {
+  let fetchMock;
+
+  beforeEach(() => {
+    fetchMock = jest.fn();
+    global.fetch = fetchMock;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('loads and displays tasks', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse([
+        { id: 1, title: 'Prepare release notes', due_date: '2026-07-28' },
+        { id: 2, title: 'Review implementation', due_date: null },
       ])
     );
-  }),
-  
-  // POST /api/items handler
-  rest.post('/api/items', (req, res, ctx) => {
-    const { name } = req.body;
-    
-    if (!name || name.trim() === '') {
-      return res(
-        ctx.status(400),
-        ctx.json({ error: 'Item name is required' })
-      );
-    }
-    
-    return res(
-      ctx.status(201),
-      ctx.json({
-        id: 3,
-        name,
-        created_at: new Date().toISOString(),
-      })
-    );
-  })
-);
 
-// Setup and teardown for the mock server
-beforeAll(() => server.listen());
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+    render(<App />);
 
-describe('App Component', () => {
-  test('renders the header', async () => {
-    await act(async () => {
-      render(<App />);
-    });
-    expect(screen.getByText('React Frontend with Node Backend')).toBeInTheDocument();
-    expect(screen.getByText('Connected to in-memory database')).toBeInTheDocument();
+    expect(screen.getByText('Loading tasks...')).toBeInTheDocument();
+
+    expect(await screen.findByText('Prepare release notes')).toBeInTheDocument();
+    expect(screen.getByText('2026-07-28')).toBeInTheDocument();
+    expect(screen.getByText('No due date')).toBeInTheDocument();
   });
 
-  test('loads and displays items', async () => {
-    await act(async () => {
-      render(<App />);
-    });
-    
-    // Initially shows loading state
-    expect(screen.getByText('Loading data...')).toBeInTheDocument();
-    
-    // Wait for items to load
-    await waitFor(() => {
-      expect(screen.getByText('Test Item 1')).toBeInTheDocument();
-      expect(screen.getByText('Test Item 2')).toBeInTheDocument();
-    });
-  });
-
-  test('adds a new item', async () => {
+  test('adds a new task and refreshes the list', async () => {
     const user = userEvent.setup();
-    
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse({ id: 3, title: 'Write tests', due_date: '2026-08-05' }, 201))
+      .mockResolvedValueOnce(
+        jsonResponse([{ id: 3, title: 'Write tests', due_date: '2026-08-05' }])
+      );
+
+    render(<App />);
+
+    await screen.findByText('No tasks yet. Add your first one above.');
+
+    await user.type(screen.getByLabelText('Task title'), 'Write tests');
+    await user.type(screen.getByLabelText('Due date'), '2026-08-05');
     await act(async () => {
-      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Add task' }));
     });
-    
-    // Wait for items to load
-    await waitFor(() => {
-      expect(screen.queryByText('Loading data...')).not.toBeInTheDocument();
-    });
-    
-    // Fill in the form and submit
-    const input = screen.getByPlaceholderText('Enter item name');
-    await act(async () => {
-      await user.type(input, 'New Test Item');
-    });
-    
-    const submitButton = screen.getByText('Add Item');
-    await act(async () => {
-      await user.click(submitButton);
-    });
-    
-    // Check that the new item appears
-    await waitFor(() => {
-      expect(screen.getByText('New Test Item')).toBeInTheDocument();
-    });
+
+    expect(await screen.findByText('Write tests')).toBeInTheDocument();
+    expect(screen.getByText('2026-08-05')).toBeInTheDocument();
   });
 
-  test('handles API error', async () => {
-    // Override the default handler to simulate an error
-    server.use(
-      rest.get('/api/items', (req, res, ctx) => {
-        return res(ctx.status(500));
-      })
-    );
-    
+  test('edits an existing task', async () => {
+    const user = userEvent.setup();
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 1, title: 'Original task', due_date: '2026-08-01' }]))
+      .mockResolvedValueOnce(jsonResponse({ id: 1, title: 'Updated task', due_date: '2026-08-10' }))
+      .mockResolvedValueOnce(jsonResponse([{ id: 1, title: 'Updated task', due_date: '2026-08-10' }]));
+
+    render(<App />);
+
+    await screen.findByText('Original task');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const titleInput = screen.getByLabelText('Task title');
+    const dueDateInput = screen.getByLabelText('Due date');
+
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Updated task');
+    await user.clear(dueDateInput);
+    await user.type(dueDateInput, '2026-08-10');
     await act(async () => {
-      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
     });
-    
-    // Wait for error message
-    await waitFor(() => {
-      expect(screen.getByText(/Failed to fetch data/)).toBeInTheDocument();
-    });
+
+    expect(await screen.findByText('Updated task')).toBeInTheDocument();
+    expect(screen.getByText('2026-08-10')).toBeInTheDocument();
   });
 
-  test('shows empty state when no items', async () => {
-    // Override the default handler to return empty array
-    server.use(
-      rest.get('/api/items', (req, res, ctx) => {
-        return res(ctx.status(200), ctx.json([]));
-      })
-    );
-    
+  test('deletes a task', async () => {
+    const user = userEvent.setup();
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 1, title: 'Delete me', due_date: null }]))
+      .mockResolvedValueOnce(jsonResponse({ message: 'Task deleted successfully', id: 1 }))
+      .mockResolvedValueOnce(jsonResponse([]));
+
+    render(<App />);
+
+    await screen.findByText('Delete me');
     await act(async () => {
-      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
     });
-    
-    // Wait for empty state message
+
+    expect(await screen.findByText('No tasks yet. Add your first one above.')).toBeInTheDocument();
+  });
+
+  test('shows an error message when the API fails', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
+
+    render(<App />);
+
     await waitFor(() => {
-      expect(screen.getByText('No items found. Add some!')).toBeInTheDocument();
+      expect(screen.getByText(/Failed to load tasks/)).toBeInTheDocument();
     });
   });
 });

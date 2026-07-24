@@ -1,18 +1,20 @@
 const request = require('supertest');
-const { app, db } = require('../src/app');
+const { app, db, resetTasks, seedTasks } = require('../src/app');
 
-// Close the database connection after all tests
+beforeEach(() => {
+  resetTasks();
+});
+
 afterAll(() => {
   if (db) {
     db.close();
   }
 });
 
-// Test helpers
-const createItem = async (name = 'Temp Item to Delete') => {
+const createTask = async (task = { title: 'Temp task', dueDate: '2026-08-15' }) => {
   const response = await request(app)
-    .post('/api/items')
-    .send({ name })
+    .post('/api/tasks')
+    .send(task)
     .set('Accept', 'application/json');
 
   expect(response.status).toBe(201);
@@ -20,83 +22,96 @@ const createItem = async (name = 'Temp Item to Delete') => {
   return response.body;
 };
 
-describe('API Endpoints', () => {
-  describe('GET /api/items', () => {
-    it('should return all items', async () => {
-      const response = await request(app).get('/api/items');
+describe('Task API', () => {
+  describe('GET /api/tasks', () => {
+    it('returns tasks sorted by due date with undated tasks last', async () => {
+      const response = await request(app).get('/api/tasks');
 
       expect(response.status).toBe(200);
       expect(Array.isArray(response.body)).toBe(true);
-      expect(response.body.length).toBeGreaterThan(0);
-
-      // Check if items have the expected structure
-      const item = response.body[0];
-      expect(item).toHaveProperty('id');
-      expect(item).toHaveProperty('name');
-      expect(item).toHaveProperty('created_at');
+      expect(response.body.map((task) => task.title)).toEqual([
+        'Prepare release notes',
+        'Plan the sprint',
+        'Review implementation',
+      ]);
     });
   });
 
-  describe('POST /api/items', () => {
-    it('should create a new item', async () => {
-      const newItem = { name: 'Test Item' };
+  describe('POST /api/tasks', () => {
+    it('creates a new task with a due date', async () => {
       const response = await request(app)
-        .post('/api/items')
-        .send(newItem)
+        .post('/api/tasks')
+        .send({ title: 'Write tests', dueDate: '2026-08-05' })
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(201);
-      expect(response.body).toHaveProperty('id');
-      expect(response.body.name).toBe(newItem.name);
+      expect(response.body.title).toBe('Write tests');
+      expect(response.body.due_date).toBe('2026-08-05');
       expect(response.body).toHaveProperty('created_at');
+      expect(response.body).toHaveProperty('updated_at');
     });
 
-    it('should return 400 if name is missing', async () => {
+    it('returns 400 when the title is missing', async () => {
       const response = await request(app)
-        .post('/api/items')
-        .send({})
+        .post('/api/tasks')
+        .send({ dueDate: '2026-08-05' })
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(400);
-      expect(response.body).toHaveProperty('error');
-      expect(response.body.error).toBe('Item name is required');
+      expect(response.body).toEqual({ error: 'Task title is required' });
     });
 
-    it('should return 400 if name is empty', async () => {
+    it('returns 400 when the due date is invalid', async () => {
       const response = await request(app)
-        .post('/api/items')
-        .send({ name: '' })
+        .post('/api/tasks')
+        .send({ title: 'Bad due date', dueDate: '08-05-2026' })
         .set('Accept', 'application/json');
 
       expect(response.status).toBe(400);
-      expect(response.body).toHaveProperty('error');
-      expect(response.body.error).toBe('Item name is required');
+      expect(response.body).toEqual({ error: 'Invalid due date' });
     });
   });
 
-  describe('DELETE /api/items/:id', () => {
-    it('should delete an existing item', async () => {
-      const item = await createItem('Item To Be Deleted');
+  describe('PUT /api/tasks/:id', () => {
+    it('updates an existing task', async () => {
+      const task = await createTask({ title: 'Original task', dueDate: '2026-08-10' });
 
-      const deleteResponse = await request(app).delete(`/api/items/${item.id}`);
-      expect(deleteResponse.status).toBe(200);
-      expect(deleteResponse.body).toEqual({ message: 'Item deleted successfully', id: item.id });
+      const response = await request(app)
+        .put(`/api/tasks/${task.id}`)
+        .send({ title: 'Updated task', dueDate: '2026-08-20' })
+        .set('Accept', 'application/json');
 
-      const deleteAgain = await request(app).delete(`/api/items/${item.id}`);
-      expect(deleteAgain.status).toBe(404);
-      expect(deleteAgain.body).toHaveProperty('error', 'Item not found');
+      expect(response.status).toBe(200);
+      expect(response.body.title).toBe('Updated task');
+      expect(response.body.due_date).toBe('2026-08-20');
     });
 
-    it('should return 404 when item does not exist', async () => {
-      const response = await request(app).delete('/api/items/999999');
+    it('returns 404 when the task does not exist', async () => {
+      const response = await request(app)
+        .put('/api/tasks/999999')
+        .send({ title: 'Missing task', dueDate: null })
+        .set('Accept', 'application/json');
+
       expect(response.status).toBe(404);
-      expect(response.body).toHaveProperty('error', 'Item not found');
+      expect(response.body).toEqual({ error: 'Task not found' });
+    });
+  });
+
+  describe('DELETE /api/tasks/:id', () => {
+    it('deletes an existing task', async () => {
+      const task = await createTask({ title: 'Delete me', dueDate: null });
+
+      const response = await request(app).delete(`/api/tasks/${task.id}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ message: 'Task deleted successfully', id: task.id });
     });
 
-    it('should return 400 for invalid id', async () => {
-      const response = await request(app).delete('/api/items/abc');
+    it('returns 400 for an invalid task id', async () => {
+      const response = await request(app).delete('/api/tasks/abc');
+
       expect(response.status).toBe(400);
-      expect(response.body).toHaveProperty('error', 'Valid item ID is required');
+      expect(response.body).toEqual({ error: 'Valid task ID is required' });
     });
   });
 });

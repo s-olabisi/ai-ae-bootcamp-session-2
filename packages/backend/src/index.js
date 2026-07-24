@@ -1,6 +1,6 @@
 const { app } = require('./app');
 
-const PORT = process.env.PORT || 3030;
+const PORT = Number(process.env.PORT) || 3030;
 
 // Start server
 app.listen(PORT, () => {
