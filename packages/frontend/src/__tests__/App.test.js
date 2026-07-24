@@ -11,13 +11,16 @@ const jsonResponse = (body, status = 200) => ({
 
 describe('App component', () => {
   let fetchMock;
+  let consoleErrorSpy;
 
   beforeEach(() => {
     fetchMock = jest.fn();
     global.fetch = fetchMock;
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
+    consoleErrorSpy.mockRestore();
     jest.restoreAllMocks();
   });
 
@@ -52,8 +55,10 @@ describe('App component', () => {
 
     await screen.findByText('No tasks yet. Add your first one above.');
 
-    await user.type(screen.getByLabelText('Task title'), 'Write tests');
-    await user.type(screen.getByLabelText('Due date'), '2026-08-05');
+    await act(async () => {
+      await user.type(screen.getByLabelText('Task title'), 'Write tests');
+      await user.type(screen.getByLabelText('Due date'), '2026-08-05');
+    });
     await act(async () => {
       await user.click(screen.getByRole('button', { name: 'Add task' }));
     });
@@ -73,15 +78,19 @@ describe('App component', () => {
     render(<App />);
 
     await screen.findByText('Original task');
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await act(async () => {
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+    });
 
     const titleInput = screen.getByLabelText('Task title');
     const dueDateInput = screen.getByLabelText('Due date');
 
-    await user.clear(titleInput);
-    await user.type(titleInput, 'Updated task');
-    await user.clear(dueDateInput);
-    await user.type(dueDateInput, '2026-08-10');
+    await act(async () => {
+      await user.clear(titleInput);
+      await user.type(titleInput, 'Updated task');
+      await user.clear(dueDateInput);
+      await user.type(dueDateInput, '2026-08-10');
+    });
     await act(async () => {
       await user.click(screen.getByRole('button', { name: 'Save changes' }));
     });

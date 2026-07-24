@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { app, db, resetTasks } = require('../src/app');
+const { app, db, resetTasks, fetchAllTasks } = require('../src/app');
 
 beforeEach(() => {
   resetTasks();
@@ -98,6 +98,21 @@ describe('Task API', () => {
 
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'Task not found' });
+    });
+
+    it('returns 404 and leaves state unchanged when the task does not exist', async () => {
+      const beforeTasks = fetchAllTasks();
+
+      const response = await request(app)
+        .put('/api/tasks/999999')
+        .send({ title: 'Still missing', dueDate: '2026-09-15' })
+        .set('Accept', 'application/json');
+
+      const afterTasks = fetchAllTasks();
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({ error: 'Task not found' });
+      expect(afterTasks).toEqual(beforeTasks);
     });
   });
 
